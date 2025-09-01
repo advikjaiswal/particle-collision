@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Particle Collision Event Visualizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            background-color: #0a0a0a;
+            color: #f3f4f6;
+            overflow: hidden;
+        }
+        #ui-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background-color: rgba(17, 24, 39, 0.85);
+            border: 1px solid rgba(55, 65, 81, 0.8);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            width: 350px;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+        .info-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid #374151;
+        }
+        .info-item:last-child {
+            border-bottom: none;
+        }
+        .info-label {
+            font-weight: 500;
+            color: #9ca3af;
+        }
+        .info-value {
+            font-weight: 700;
+            font-size: 1.125rem;
+            color: #e5e7eb;
+        }
+        #title-container {
+             position: absolute;
+             bottom: 20px;
+             right: 20px;
+             text-align: right;
+        }
+        #title-container h1 {
+            font-size: 2.25rem;
+            font-weight: 800;
+            margin: 0;
+            letter-spacing: -0.05em;
+        }
+        #title-container p {
+            margin: 0;
+            color: #9ca3af;
+        }
+        #generate-btn {
+            width: 100%;
+            background-color: #2563eb;
+            color: white;
+            padding: 0.75rem 1rem;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            text-align: center;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-top: 1rem;
+        }
+        #generate-btn:hover {
+            background-color: #1d4ed8;
+        }
+    </style>
+     <link rel="preconnect" href="https://fonts.googleapis.com">
+     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div id="container"></div>
+
+    <div id="ui-panel">
+        <div class="info-item">
+            <span class="info-label">Event ID</span>
+            <span id="event-id" class="info-value">N/A</span>
+        </div>
+        <div class="info-item">
+            <span class="info-label">Collision Energy</span>
+            <span id="collision-energy" class="info-value">13.6 TeV</span>
+        </div>
+        <div class="info-item">
+            <span class="info-label">Particle Count</span>
+            <span id="particle-count" class="info-value">0</span>
+        </div>
+        <div class="info-item">
+            <span class="info-label">Total Transverse Momentum (pT)</span>
+            <span id="total-pt" class="info-value">0.00 GeV/c</span>
+        </div>
+        <div id="generate-btn">
+            GENERATE NEW EVENT
+        </div>
+    </div>
+
+    <div id="title-container">
+        <h1>Particle Collision Visualizer</h1>
+        <p>Simulating LHC Events with Three.js</p>
+    </div>
+
+    <script>
+        // --- EXPLANATION ---
+        // This script uses the Three.js library to create a 3D scene.
+        // 1. `init()`: Sets up everything - the scene, camera, renderer, lights, and the detector model. It also starts the animation loop.
+        // 2. `createDetector()`: Builds the concentric cylinders that represent the different layers of a particle detector.
+        // 3. `simulateCollision()`: This is the core function. It clears old particle tracks and generates a new set of tracks with random physical properties.
+        // 4. `createParticleTrack()`: A helper function that calculates the curved path (a helix) of a single particle based on its momentum and creates a visible line.
+        // 5. `animate()`: The main loop that runs 60 times per second to render the scene and update the camera controls.
+
+        let scene, camera, renderer, controls;
+        let particleTracks = [];
+        let eventId = 0;
+
+        // --- 1. SETUP AND INITIALIZATION ---
+        function init() {
+            // Scene: The container for all 3D objects.
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x0a0a0a, 200, 500);
+
+            // Camera: The user's viewpoint.
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(50, 40, 90);
+
+            // Renderer: Draws the scene onto the HTML canvas.
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.getElementById('container').appendChild(renderer.domElement);
+
+            // Controls: Allows the user to rotate and zoom with the mouse.
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 20;
+            controls.maxDistance = 300;
+
+            // Lighting: Illuminates the objects in the scene.
+            const ambientLight = new THREE.AmbientLight(0x404040, 2);
+            scene.add(ambientLight);
+            // A point light at the center mimics the flash of the collision.
+            const collisionLight = new THREE.PointLight(0xffffff, 1, 100);
+            scene.add(collisionLight);
+
+            // Create the detector and the first event.
+            createDetector();
+            simulateCollision();
+
+            // Event Listeners
+            window.addEventListener('resize', onWindowResize, false);
+            document.getElementById('generate-btn').addEventListener('click', simulateCollision);
+
+            // Start the animation loop.
+            animate();
+        }
+
+        // --- 2. DETECTOR GEOMETRY ---
+        // This function builds the visual model of the detector.
+        function createDetector() {
+            const layers = [
+                { radius: 20, height: 80, color: 0x00ffff }, // Inner Tracker
+                { radius: 40, height: 120, color: 0x00ff00 }, // E-Cal
+                { radius: 60, height: 160, color: 0xffff00 }, // H-Cal
+                { radius: 80, height: 200, color: 0xff00ff }  // Muon Chamber
+            ];
+
+            layers.forEach(layerInfo => {
+                // We use a cylinder geometry for each layer.
+                const geometry = new THREE.CylinderGeometry(layerInfo.radius, layerInfo.radius, layerInfo.height, 64, 1, true);
+                // The material is semi-transparent and shows a wireframe for a technical look.
+                const material = new THREE.MeshStandardMaterial({
+                    color: layerInfo.color,
+                    transparent: true,
+                    opacity: 0.15,
+                    wireframe: true,
+                    side: THREE.DoubleSide
+                });
+                const cylinder = new THREE.Mesh(geometry, material);
+                scene.add(cylinder);
+            });
+        }
+
+        // --- 3. COLLISION SIMULATION ---
+        // This is the main logic for creating a new particle collision event.
+        function simulateCollision() {
+            // Clear any tracks from the previous event.
+            particleTracks.forEach(track => scene.remove(track));
+            particleTracks = [];
+
+            // Increment event ID and update UI.
+            eventId++;
+            document.getElementById('event-id').innerText = eventId.toString().padStart(6, '0');
+
+            // Generate a random number of particles for this event.
+            const numParticles = Math.floor(Math.random() * 80) + 20; // 20 to 100 particles
+            let totalPt = 0;
+
+            // Create each particle track.
+            for (let i = 0; i < numParticles; i++) {
+                const pt = Math.random() * 10 + 0.5; // Transverse momentum from 0.5 to 10.5 GeV/c
+                totalPt += pt;
+                const track = createParticleTrack(pt);
+                particleTracks.push(track);
+                scene.add(track);
+            }
+
+            // Update UI with new event data.
+            document.getElementById('particle-count').innerText = numParticles;
+            document.getElementById('total-pt').innerText = `${totalPt.toFixed(2)} GeV/c`;
+        }
+        
+        // --- 4. PARTICLE TRACK CREATION ---
+        // This function creates the curved path for a single particle.
+        function createParticleTrack(pt) {
+            const points = [];
+            // Curvature is inversely related to pT. High pT = less curve.
+            const curvature = 1 / pt; 
+            const phi = Math.random() * Math.PI * 2; // Angle in XY plane
+            const theta = Math.acos(Math.random() * 2 - 1); // Angle from Z axis
+
+            // We generate points along a helix to represent the curved track.
+            for (let i = 0; i <= 100; i++) {
+                const radius = i * curvature * 5;
+                const x = Math.sin(phi) * radius;
+                const y = Math.cos(phi) * radius;
+                const z = i * (1/Math.tan(theta));
+                
+                // Rotate the helix to its random direction
+                const point = new THREE.Vector3(x, y, z);
+                const final_phi = Math.random() * Math.PI * 2;
+                point.applyAxisAngle(new THREE.Vector3(0,0,1), final_phi)
+
+                points.push(point);
+            }
+
+            const geometry = new THREE.BufferGeometry().setFromPoints(points);
+            // Assign a random bright color to the track.
+            const color = new THREE.Color().setHSL(Math.random(), 1.0, 0.5);
+            const material = new THREE.LineBasicMaterial({ color: color });
+            
+            return new THREE.Line(geometry, material);
+        }
+
+        // --- 5. ANIMATION LOOP ---
+        // This function is called continuously to render the scene.
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update(); // Apply any changes to the camera (zoom, rotation).
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Start the application.
+        init();
+    </script>
+</body>
+</html>
